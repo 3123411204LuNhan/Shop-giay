@@ -15,7 +15,7 @@ public sealed class CheckoutException(string message,int status = 400) : Excepti
 }
 
 public sealed class CheckoutControl(MySqlDataSource database,IConfiguration config,CartRepository carts,
-    PromotionRepository promotions,OrderRepository orders)
+    PromotionRepository promotions)
 {
     private sealed class Line
     {
@@ -71,7 +71,7 @@ public sealed class CheckoutControl(MySqlDataSource database,IConfiguration conf
         if (lines.Count == 0) throw new CheckoutException("Giỏ hàng đang trống.");
         foreach (var line in lines) {
             if (!line.Available) throw new CheckoutException("Giỏ có sản phẩm đã ngừng kinh doanh.");
-            var stock = await InventoryRepository.KhoaTon(session,line.BienTheID);
+            var stock = await TonKho.Khoa(session,line.BienTheID);
             if (stock?.ConDuHang(line.SoLuong) != true) throw new CheckoutException(line.TenSanPham + " không đủ hàng.");
         }
 
@@ -131,7 +131,7 @@ public sealed class CheckoutControl(MySqlDataSource database,IConfiguration conf
         if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Phone) || string.IsNullOrWhiteSpace(input.Address))
             throw new CheckoutException("Vui lòng nhập người nhận, số điện thoại và địa chỉ.");
         var minutes = methodCode == "BANK_TRANSFER" ? config.GetValue<int?>("PAYMENT_HOLD_MINUTES") ?? 30 : (int?)null;
-        var id = await orders.ThemDon(session,don,minutes);
+        var id = await don.Them(session,minutes);
         var remaining = discount;
         var remainingBase = eligible.Sum(x=>x.Value);
         foreach (var line in lines) {
@@ -141,13 +141,13 @@ public sealed class CheckoutControl(MySqlDataSource database,IConfiguration conf
                 remaining -= reduction;
                 remainingBase -= line.Value;
             }
-            var detail = await orders.ThemDong(session,new ChiTietDonHang {
+            var detail = await (new ChiTietDonHang {
                 DonHangID = id, BienTheID = line.BienTheID, MaSanPhamLucMua = line.MaSanPham, SKULucMua = line.SKU,
                 TenSanPhamLucMua = line.TenSanPham, KichCoLucMua = line.Size, MauSacLucMua = line.Color,
                 DanhMucLucMua = line.TenDanhMuc, ThuongHieuLucMua = line.TenThuongHieu, SoLuong = line.SoLuong,
                 DonGia = line.Price, TienGiamPhanBo = reduction
-            });
-            await orders.ThemPhanBo(session,new PhanBoTonKho { ChiTietDonHangID = detail, SoLuongGiu = line.SoLuong });
+            }).Them(session);
+            await (new PhanBoTonKho { ChiTietDonHangID = detail, SoLuongGiu = line.SoLuong }).Them(session);
             await StockLedger.Change(session,account,line.BienTheID,"GIU_HANG",0,line.SoLuong,detail,null,"Phân bổ khi đặt hàng");
         }
         if (promo != null)
@@ -158,7 +158,7 @@ public sealed class CheckoutControl(MySqlDataSource database,IConfiguration conf
         await db.ExecuteAsync(Sql("INSERT INTO LichSuDonHang(DonHangID,TrangThaiMoi,NguoiThucHienID,GhiChu) VALUES(@id,'CHO_XAC_NHAN',@account,'Khách tạo đơn')",new {id,account}));
         var thanhToan = new ThanhToan { DonHangID = id, PhuongThucID = method, MaYeuCau = Guid.NewGuid() };
         thanhToan.DatSoTienChoThu(total);
-        await orders.ThemThanhToan(session,thanhToan);
+        await thanhToan.Them(session);
         await carts.LamTrong(session,cart);
         await tx.CommitAsync(token);
         return new {id,total};

@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class ChiTietDonHang
@@ -16,4 +18,14 @@ public sealed class ChiTietDonHang
     public decimal DonGia { get; init; }
     public decimal TienGiamPhanBo { get; init; }
     public decimal ThanhTien { get; init; }
+
+    // Lưu snapshot sản phẩm, biến thể, giá và giảm giá tại thời điểm mua.
+    public Task<long> Them(SqlSession db) => db.Insert("""
+        INSERT INTO ChiTietDonHang(DonHangID,BienTheID,MaSanPhamLucMua,SKULucMua,TenSanPhamLucMua,KichCoLucMua,
+            MauSacLucMua,DanhMucLucMua,ThuongHieuLucMua,SoLuong,DonGia,TienGiamPhanBo)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+        """,DonHangID,BienTheID,MaSanPhamLucMua,SKULucMua,TenSanPhamLucMua,KichCoLucMua,MauSacLucMua,
+        DanhMucLucMua,ThuongHieuLucMua,SoLuong,DonGia,TienGiamPhanBo);
+    public static Task<List<ChiTietDonHang>> KhoaTheoDon(SqlSession db,long order) =>
+        db.Rows<ChiTietDonHang>("SELECT * FROM ChiTietDonHang WHERE DonHangID=? ORDER BY BienTheID FOR UPDATE",order);
 }

@@ -7,7 +7,7 @@ using O = ShopGiay.Infrastructure.OrderQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class ReturnControl(Sql sql,StoreSettings settings,ImageStore images,ReturnRepository returns,OrderRepository orders)
+public sealed class ReturnControl(Sql sql,StoreSettings settings,ImageStore images,ReturnRepository returns)
 {
     public Task<List<dynamic>> List(long? customer,CancellationToken token) =>
         sql.Run(db => customer is null ? db.Rows(Q.All) : db.Rows(Q.ForCustomer,customer),token);
@@ -125,19 +125,19 @@ public sealed class ReturnControl(Sql sql,StoreSettings settings,ImageStore imag
             return "Biến thể thay thế thiếu tồn hoặc không còn đủ điều kiện cùng giá. Thử lại khi đủ điều kiện.";
         var value = qty * line.DonGia;
         var note = "Đơn thay thế cho " + request.MaYeuCau;
-        var replacement = await orders.ThemDon(db,new DonHang {
+        var replacement = await (new DonHang {
             MaDonHang = "DOI-" + Guid.NewGuid(), MaYeuCauTao = Guid.NewGuid(), KhachHangID = original.KhachHangID,
             HoTenNguoiNhan = original.HoTenNguoiNhan, SoDienThoaiNhan = original.SoDienThoaiNhan,
             DiaChiNhan = original.DiaChiNhan, GhiChu = note, PhuongThucID = original.PhuongThucID,
             TienHang = value, TienGiam = value, TienTe = "VND"
-        },null);
-        var item = await orders.ThemDong(db,new ChiTietDonHang {
+        }).Them(db,null);
+        var item = await (new ChiTietDonHang {
             DonHangID = replacement, BienTheID = targetId, MaSanPhamLucMua = line.MaSanPhamLucMua,
             SKULucMua = (string)target.sku, TenSanPhamLucMua = line.TenSanPhamLucMua,
             KichCoLucMua = (string)target.size, MauSacLucMua = (string)target.color, DanhMucLucMua = line.DanhMucLucMua,
             ThuongHieuLucMua = line.ThuongHieuLucMua, SoLuong = qty, DonGia = line.DonGia, TienGiamPhanBo = value
-        });
-        await orders.ThemPhanBo(db,new PhanBoTonKho { ChiTietDonHangID = item, SoLuongGiu = qty });
+        }).Them(db);
+        await (new PhanBoTonKho { ChiTietDonHangID = item, SoLuongGiu = qty }).Them(db);
         await StockLedger.Change(db,actor,targetId,"GIU_HANG",0,qty,item,null,"Giữ hàng đổi " + request.MaYeuCau);
         await db.Execute(O.AppendHistory,replacement,null,"CHO_XAC_NHAN",actor,note);
         request.GanDonThayThe(replacement);
@@ -163,7 +163,7 @@ public sealed class ReturnControl(Sql sql,StoreSettings settings,ImageStore imag
             var request = await returns.Khoa(db,id) ?? throw new ApiException("Không tìm thấy yêu cầu.",404);
             var orderId = request.DonHangID;
             var exchange = request.LoaiYeuCau == "DOI";
-            var original = exchange ? await orders.TaiDeCapNhat(db,orderId) ?? throw new ApiException("Không tìm thấy đơn.",404) : null;
+            var original = exchange ? await DonHang.KhoaDeCapNhat(db,orderId) ?? throw new ApiException("Không tìm thấy đơn.",404) : null;
             var lines = await returns.KhoaDong(db,id);
             if (lines.Count == 0 || exchange && lines.Count != 1) throw new ApiException("Yêu cầu có dòng hàng không hợp lệ.",409);
             var action = body.Text("action");
@@ -249,7 +249,7 @@ public sealed class ReturnControl(Sql sql,StoreSettings settings,ImageStore imag
             if (row.TrangThai == "DA_XAC_NHAN") return Ok;
             if (!row.ConChoXuLy()) throw new ApiException("Khoản hoàn cần ở trạng thái chờ.");
             var paymentId = row.ThanhToanID;
-            var payment = await orders.KhoaThanhToan(db,paymentId);
+            var payment = await ThanhToan.Khoa(db,paymentId);
             var returned = await db.Value<decimal>(Q.RefundedForPayment,paymentId);
             if (payment is null) throw new ApiException("Không có giao dịch thanh toán.");
             if (payment.TrangThai != "DA_XAC_NHAN" || returned+row.SoTien > payment.SoTien)

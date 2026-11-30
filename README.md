@@ -16,6 +16,16 @@ Cài .NET 10 SDK, Node.js 22.12 trở lên và MySQL 8.0.16 trở lên. Trong Po
 
 Với thao tác ghi, Boundary gọi Control. Control dùng Repository để tải Entity, gọi quy tắc trên đối tượng rồi lưu trạng thái và lịch sử liên quan. Ví dụ, `OrderControl` khóa đơn qua `OrderRepository`, gọi `DonHang.HuyDon()` và giải phóng tồn đã giữ trong cùng giao dịch. Các truy vấn chỉ đọc có thể trả dữ liệu hiển thị trực tiếp. Phương thức tham gia luồng có ghi chú `//` bằng tiếng Việt về nhiệm vụ, thứ tự xử lý và các điều kiện cần chú ý.
 
+### Mã quản lý sản phẩm và biến thể
+
+| Nhóm | Boundary | Control | Repository |
+|---|---|---|---|
+| Sản phẩm và ảnh | `ProductManagementController` | `ProductControl` | `ProductRepository` |
+| Biến thể, size và màu | `VariantManagementController` | `VariantControl` | `VariantsRepository` |
+| Danh mục và thương hiệu | `TaxonomyManagementController` | `TaxonomyControl` | `TaxonomyRepository` |
+
+`ProductQueries` và `VariantQueries` chứa SQL riêng cho hai nhóm. `GET /api/manage/lookups` gom các lựa chọn mà biểu mẫu quản lý dùng chung. `CatalogController` và `CatalogControl` phục vụ trang cửa hàng.
+
 Khi phát triển, Vite chạy độc lập trên `PORT` (mặc định 5173) và chuyển yêu cầu `/api` đến ASP.NET Core ở `API_PORT` (mặc định 5174). Trong production, ASP.NET Core phục vụ cả API và giao diện đã build trong `frontend/dist` trên `PORT`. Tác vụ .NET kiểm tra đơn hết hạn thanh toán mỗi 15 giây.
 
 ## Các khu vực của ứng dụng
@@ -137,7 +147,7 @@ Không khởi động container trùng cổng 3306 với MySQL đang chạy. Doc
 
 - Dashboard: khoản thu đã xác nhận trừ khoản hoàn đã xác nhận, đơn trong kỳ, đơn chờ xử lý, cảnh báo tồn thấp, dòng tiền theo ngày, sản phẩm bán chạy.
 - Chọn khoảng ngày và xuất CSV tổng hợp.
-- Tạo/sửa/ẩn/ngừng bán sản phẩm; cấu hình danh mục, thương hiệu, giá và ảnh tùy chọn từ tệp hoặc URL.
+- Thêm sản phẩm và sửa trực tiếp mã, tên, mô tả, giá, danh mục, thương hiệu hoặc ảnh khi sản phẩm đang bán. Dùng nút riêng để ẩn, ngừng kinh doanh hoặc mở bán lại. Sản phẩm đã phát sinh đơn hàng có thể đổi trạng thái nhưng không thể xóa cứng.
 - Tạo biến thể; sửa size/màu khi chưa giao dịch; sửa giá riêng, ẩn/hiện biến thể. Biến thể đã giao dịch không được đổi size/màu.
 - Xem tồn thực tế, lượng đang giữ, tồn khả dụng; nhập kho theo chứng từ hoặc nhập số kiểm đếm để tạo phiếu điều chỉnh kèm lý do.
 - Xem chi tiết đơn, chuyển bước theo quy trình; xác nhận thu tiền bằng bằng chứng; hủy đơn và giải phóng kho.

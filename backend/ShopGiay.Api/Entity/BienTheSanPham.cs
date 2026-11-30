@@ -1,3 +1,6 @@
+using ShopGiay.Infrastructure;
+using static ShopGiay.Infrastructure.VariantQueries;
+
 namespace ShopGiay.Entity;
 
 public sealed class BienTheSanPham
@@ -11,6 +14,27 @@ public sealed class BienTheSanPham
     public bool DangKinhDoanh { get; private set; }
     public DateTime NgayTao { get; init; }
     public DateTime NgayCapNhat { get; init; }
+
+    // Đọc danh sách biến thể cho màn hình quản lý, có thể lọc theo sản phẩm.
+    public static Task<List<dynamic>> DocDanhSach(SqlSession db,long? productId) =>
+        db.Rows(Variants.Replace("{slot0}",productId is null ? "" : "WHERE b.SanPhamID=?"),
+            productId is null ? [] : [productId.Value]);
+
+    // Đọc và khóa biến thể trước khi thay đổi.
+    public static Task<BienTheSanPham?> KhoaDeCapNhat(SqlSession db,long id) => db.One<BienTheSanPham>(LockVariant,id);
+
+    // Tạo biến thể rồi trả ID MySQL cấp.
+    public Task<long> Them(SqlSession db) => db.Insert(InsertVariant,SanPhamID,SKU,KichCoID,MauSacID,GiaBanRieng);
+
+    // Lưu size, màu và giá riêng sau khi Entity xác nhận điều kiện nghiệp vụ.
+    public Task LuuThongTin(SqlSession db) => db.Execute(UpdateVariant,KichCoID,MauSacID,GiaBanRieng,BienTheID);
+
+    // Lưu trạng thái kinh doanh.
+    public Task LuuTrangThai(SqlSession db) => db.Execute(SetVariantStatus,DangKinhDoanh,BienTheID);
+    public static async Task<bool> TonTai(SqlSession db,long id) => await db.Value<int>("SELECT EXISTS(SELECT 1 FROM BienTheSanPham WHERE BienTheID=?)",id) != 0;
+    public static Task<long> DemDonHang(SqlSession db,long id) => db.Value<long>(CountVariantOrders,id);
+    public static Task TaoTonBanDau(SqlSession db,long id) => db.Execute(CreateStock,id);
+    public Task Xoa(SqlSession db) => db.Execute(RemoveVariant,BienTheID);
 
     // Chọn giá riêng nếu biến thể có giá, nếu không dùng giá sản phẩm.
     public static decimal LayGiaHienTai(decimal? giaRieng, decimal giaSanPham) => giaRieng ?? giaSanPham;

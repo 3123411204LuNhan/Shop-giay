@@ -289,13 +289,22 @@ function Workspace({user,ready,page,navigate,logout,login,notify,perform,busy,..
  const openOrder=async id=>setOrder(await api('/orders/'+id));
  const activeRows=tab==='variants'?variantRows.filter(r=>String(r.productId)===variantProductId):tab==='stock'?inventoryRows.filter(r=>matchesStock(r,stockFilters)):tab==='receipts'?receipts:tab==='stock-history'?(stockHistory?.variant===stockHistoryVariant?stockHistory.rows:[]):rows;
  const filtered=activeRows.filter(r=>Object.values(r).some(v=>String(v).toLowerCase().includes(search.toLowerCase())));
+ // Mở form thêm hoặc sửa thông tin, giữ thao tác đổi trạng thái ở nút riêng.
  const productForm=p=>{
-   const stateField=select('status','Trạng thái',{DANG_BAN:'Đang bán',AN:'Ẩn',NGUNG_BAN:'Ngừng kinh doanh'});
-   const fields=[input('code','Mã sản phẩm'),input('name','Tên sản phẩm'),input('description','Mô tả','textarea',true),input('price','Giá bán (VND)','number'),select('categoryId','Danh mục',lookups.categories),select('brandId','Thương hiệu',lookups.brands),input('photo','Ảnh chính','imageChoice',true),stateField];
-   showForm(p?'Chỉnh sửa sản phẩm':'Thêm sản phẩm',fields,p||{status:'DANG_BAN'},v=>{
-     if(p&&p.status!==v.status&&['AN','NGUNG_BAN'].includes(v.status)&&!window.confirm('Ngừng bán sản phẩm '+p.code+'?'))return false;
-     return api('/manage/products'+(p?'/'+p.id:''),imagePayload(v),p?'PUT':'POST');
-   });
+   const fields=[input('code','Mã sản phẩm'),input('name','Tên sản phẩm'),input('description','Mô tả','textarea',true),
+     input('price','Giá bán (VND)','number'),select('categoryId','Danh mục',lookups.categories),
+     select('brandId','Thương hiệu',lookups.brands),input('photo','Ảnh chính','imageChoice',true)];
+   const initial=p?{code:p.code,name:p.name,description:p.description,price:p.price,categoryId:p.categoryId,brandId:p.brandId,image:p.image}:{};
+   showForm(p?'Chỉnh sửa sản phẩm':'Thêm sản phẩm',fields,initial,
+     v=>api('/manage/products'+(p?'/'+p.id:''),imagePayload(v),p?'PUT':'POST'));
+ };
+ // Xác nhận với quản lý rồi gửi riêng trạng thái và tải lại danh sách khi thành công.
+ const changeProductStatus=(product,status,label)=>{
+   if(!window.confirm(label+' sản phẩm “'+product.name+'”?'))return;
+   perform(async()=>{
+     await api('/manage/products/'+product.id+'/status',{status},'PUT');
+     await load();
+   },'Đã cập nhật trạng thái sản phẩm.');
  };
  const taxonomyForm=(item,kind)=>{
    const title=kind==='brands'?'thương hiệu':'danh mục';
@@ -360,7 +369,13 @@ function Workspace({user,ready,page,navigate,logout,login,notify,perform,busy,..
  {!isAdmin&&tab==='reports'&&<ReportWorkspace api={api} DataTable={DataTable} statusLabels={statuses} money={money}/>}
  {tab!=='overview'&&tab!=='reports'&&<div className="panel"><div className="panel-head"><div><h3>{panelTitle}</h3><p>{filtered.length} {tab==='products'?'sản phẩm':'bản ghi'}</p></div><label className="search-box"><Search size={16}/><input aria-label="Tìm trong danh sách" placeholder="Tìm trong danh sách…" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
  {tab==='orders'&&<DataTable columns={orderColumns} rows={filtered} actions={r=><button className="small-button" onClick={()=>perform(()=>openOrder(r.id),'')}><Eye size={15}/>Chi tiết</button>}/>}
- {tab==='products'&&<DataTable rows={filtered} columns={[["image","Sản phẩm",(v,r)=><div className="table-product"><img src={v} alt=""/><div><b>{r.name}</b><small>{r.code}</small></div></div>],['category','Danh mục'],['price','Giá bán',money],['stock','Tồn khả dụng'],['status','Trạng thái',v=><Badge value={v}/>]]} actions={r=><><button className="small-button" onClick={()=>productForm(r)}><Pencil size={14}/>Sửa</button>{r.status==='AN'&&<button className="small-button" onClick={()=>deleteCatalogItem('products',r)}>Xóa sản phẩm</button>}</>}/>}
+ {tab==='products'&&<DataTable rows={filtered} columns={[["image","Sản phẩm",(v,r)=><div className="table-product"><img src={v} alt=""/><div><b>{r.name}</b><small>{r.code}</small></div></div>],['category','Danh mục'],['price','Giá bán',money],['stock','Tồn khả dụng'],['status','Trạng thái',v=><Badge value={v}/>]]} actions={r=><>
+   <button className="small-button" onClick={()=>productForm(r)}><Pencil size={14}/>Sửa</button>
+   {r.status!=='NGUNG_BAN'&&<button className="small-button" disabled={busy} onClick={()=>changeProductStatus(r,'NGUNG_BAN','Ngừng kinh doanh')}>Ngừng kinh doanh</button>}
+   {r.status!=='AN'&&<button className="small-button" disabled={busy} onClick={()=>changeProductStatus(r,'AN','Ẩn')}>Ẩn</button>}
+   {r.status!=='DANG_BAN'&&<button className="small-button" disabled={busy} onClick={()=>changeProductStatus(r,'DANG_BAN','Mở bán lại')}>Mở bán lại</button>}
+   {r.status==='AN'&&!r.hasOrders&&<button className="small-button" disabled={busy} onClick={()=>deleteCatalogItem('products',r)}>Xóa sản phẩm</button>}
+ </>}/>}
  {tab==='variants'&&<VariantWorkspace rows={filtered} products={products} productId={variantProductId} chooseProduct={setVariantProductId}
     lookups={lookups} DataTable={DataTable} hide={hideVariant} edit={r=>showForm('Sửa biến thể',[
       select('sizeId','Kích cỡ',lookups.sizes),select('colorId','Màu sắc',lookups.colors),input('price','Giá riêng (VND)','number',true),

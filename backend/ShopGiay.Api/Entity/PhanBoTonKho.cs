@@ -1,3 +1,6 @@
+using ShopGiay.Infrastructure;
+using static ShopGiay.Infrastructure.OrderQueries;
+
 namespace ShopGiay.Entity;
 
 public sealed class PhanBoTonKho
@@ -9,6 +12,12 @@ public sealed class PhanBoTonKho
     public DateTime NgayPhanBo { get; init; }
     public DateTime? HanGiuLuc { get; init; }
     public DateTime? NgayKetThuc { get; private set; }
+
+    public static Task<List<PhanBoTonKho>> KhoaDangGiu(SqlSession db,long order) => db.Rows<PhanBoTonKho>(Allocations,order);
+    public Task Them(SqlSession db) => db.Execute("INSERT INTO PhanBoTonKho(ChiTietDonHangID,SoLuongGiu,TrangThai) VALUES(?,?,?)",
+        ChiTietDonHangID,SoLuongGiu,TrangThai);
+    public Task Luu(SqlSession db) => db.Execute("UPDATE PhanBoTonKho SET TrangThai=?,NgayKetThuc=? WHERE ChiTietDonHangID=?",
+        TrangThai,NgayKetThuc,ChiTietDonHangID);
 
     // Kết thúc giữ hàng khi đơn bị hủy và trả số lượng cần giải phóng.
     public int GiaiPhong(DateTime thoiDiem)

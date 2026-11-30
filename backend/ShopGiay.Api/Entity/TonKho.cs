@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class TonKho
@@ -8,6 +10,17 @@ public sealed class TonKho
     public int SoLuongKhaDung => SoLuongTon - SoLuongDaPhanBo;
     public int MucCanhBao { get; init; }
     public DateTime NgayCapNhat { get; init; }
+
+    // Khóa số lượng tồn và đã phân bổ trước khi áp dụng biến động kho.
+    public static Task<TonKho?> Khoa(SqlSession db,long variant) =>
+        db.One<TonKho>("SELECT SoLuongTon,SoLuongDaPhanBo FROM TonKho WHERE BienTheID=? FOR UPDATE",variant);
+
+    // Lưu số dư kho đã được Entity kiểm tra.
+    public Task Luu(SqlSession db) =>
+        db.Execute("UPDATE TonKho SET SoLuongTon=?,SoLuongDaPhanBo=?,NgayCapNhat=UTC_TIMESTAMP(),PhienBan=PhienBan+1 WHERE BienTheID=?",
+            SoLuongTon,SoLuongDaPhanBo,BienTheID);
+    public static Task<int> DatNguong(SqlSession db,long variant,int warning) => db.Execute("UPDATE TonKho SET MucCanhBao=? WHERE BienTheID=?",warning,variant);
+    public static Task XoaTheoBienThe(SqlSession db,long variant) => db.Execute("DELETE FROM TonKho WHERE BienTheID=?",variant);
 
     // Khôi phục số dư tồn và phần đã giữ từ dữ liệu kho.
     public TonKho(int ton, int daPhanBo)

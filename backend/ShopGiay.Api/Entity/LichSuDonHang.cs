@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class LichSuDonHang
@@ -9,4 +11,8 @@ public sealed class LichSuDonHang
     public long? NguoiThucHienID { get; init; }
     public DateTime ThoiDiem { get; init; }
     public string? GhiChu { get; init; }
+
+    public Task Them(SqlSession db) => db.Execute(
+        "INSERT INTO LichSuDonHang(DonHangID,TrangThaiCu,TrangThaiMoi,NguoiThucHienID,GhiChu) VALUES(?,?,?,?,?)",
+        DonHangID,TrangThaiCu,TrangThaiMoi,NguoiThucHienID,GhiChu);
 }

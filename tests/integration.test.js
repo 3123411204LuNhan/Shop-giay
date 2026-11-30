@@ -80,18 +80,42 @@ test('ASP.NET Core + MySQL: phân quyền, mua hàng, kho, hoàn tiền và qu�
     const path='/manage/products/'+product.id;
     assert.equal((await remove(path)).status,409);
     const image='/images/shoe-green.jpg';
-    await manager.ok(path,{image,description:'Mô tả mới'},'PUT');
-    for(const status of ['NGUNG_BAN','DANG_BAN']) await manager.ok(path,{status},'PUT');
+    await manager.ok(path,{image,description:'Mô tả mới',price:475000},'PUT');
+    let managed=(await manager.ok('/manage/products')).find(row=>row.id===product.id);
+    assert.equal(managed.status,'DANG_BAN');
+    assert.equal(managed.price,475000);
+    assert.equal((await manager.call(path,{name:'Không được ghi',status:'NGUNG_BAN'},'PUT')).status,400);
+    assert.equal((await customer.call(path,{name:'Không có quyền'},'PUT')).status,403);
+    assert.equal((await customer.call(path+'/status',{status:'NGUNG_BAN'},'PUT')).status,403);
     await manager.ok(brandPath,{name,status:'HOAT_DONG'},'PUT');
-    await manager.ok(path,{status:'DANG_BAN'},'PUT');
     const updated=await customer.ok('/products/'+product.id);
     assert.equal(updated.image,image);
     assert.equal(updated.description,'Mô tả mới');
+    const stopped=await manager.ok(path+'/status',{status:'NGUNG_BAN'},'PUT');
+    assert.equal(stopped.status,'NGUNG_BAN');
+    assert.equal((await customer.call('/products/'+product.id)).status,404);
+    managed=(await manager.ok('/manage/products')).find(row=>row.id===product.id);
+    assert.equal(managed.name,name);
+    assert.equal(managed.price,475000);
+    await manager.ok(path+'/status',{status:'DANG_BAN'},'PUT');
     const duplicate=await manager.call('/manage/products',fields);
     assert.equal(duplicate.status,409);
     assert.match(duplicate.data.message,/Mã sản phẩm/);
+    for(const [change,message] of [
+      [{code:''},/mã sản phẩm/],[{name:''},/tên sản phẩm/],[{price:0},/Giá bán/],[{price:-1},/Giá bán/],
+      [{price:.1},/Giá bán/],[{price:'abc'},/Giá bán/],[{categoryId:100000},/Danh mục/],[{brandId:100000},/Thương hiệu/],
+    ]){
+      const rejected=await manager.call('/manage/products',{...fields,code:randomUUID(),...change});
+      assert.equal(rejected.status,400,JSON.stringify(rejected));
+      assert.match(rejected.data.message,message);
+    }
+    const invalidEdit=await manager.call(path,{price:0},'PUT');
+    assert.equal(invalidEdit.status,400);
+    assert.match(invalidEdit.data.message,/Giá bán/);
+    assert.equal((await manager.call('/manage/products/100000',{price:1},'PUT')).status,404);
+    assert.equal((await manager.call('/manage/products/100000/status',{status:'NGUNG_BAN'},'PUT')).status,404);
     assert.equal((await manager.call('/manage/products',{...fields,code:randomUUID(),image:'/wrong.jpg'})).status,400);
-    await manager.ok(path,{status:'AN'},'PUT');
+    await manager.ok(path+'/status',{status:'AN'},'PUT');
     assert.equal((await customer.call('/products/'+product.id)).status,404);
     await manager.ok(brandPath,{name,status:'NHAP'},'PUT');
     await manager.ok(catPath,{name,status:'AN'},'PUT');
@@ -99,7 +123,6 @@ test('ASP.NET Core + MySQL: phân quyền, mua hàng, kho, hoàn tiền và qu�
     assert.equal((await remove(brandPath)).status,409);
     const catalog=await customer.ok('/catalog');
     assert.ok(!catalog.categories.some(x=>x.id===category.id)&&!catalog.brands.some(x=>x.id===brand.id));
-    await manager.ok(path,{status:'AN'},'PUT');
     const lookups=await manager.ok('/manage/lookups');
     await manager.ok('/manage/variants',{productId:product.id,sizeId:lookups.sizes[0].id,colorId:lookups.colors[0].id,sku:uid});
     for(const endpoint of [path,catPath,brandPath])assert.equal((await remove(endpoint)).status,200);
@@ -181,6 +204,19 @@ test('ASP.NET Core + MySQL: phân quyền, mua hàng, kho, hoàn tiền và qu�
     await customer.ok('/cart',{variantId:v.id,quantity:0},'PUT');
   });
   await t.test('Báo cáo, log, kiểm soát tự nâng quyền',async()=>{const report=await manager.ok('/manage/reports');assert.equal(report.revenue,report.income-report.refund);assert.ok((await admin.ok('/admin/logs')).length>0);const me=(await admin.ok('/me')).user;assert.equal((await admin.call('/admin/accounts/'+me.id,{name:'QA',status:'HOAT_DONG',role:'CUSTOMER'},'PUT')).status,400);});
+  await t.test('Sản phẩm đã có đơn hàng không thể xóa cứng ngay cả khi đã ẩn',async()=>{
+    const path='/manage/products/'+sample.id;
+    await manager.ok(path+'/status',{status:'AN'},'PUT');
+    try{
+      const rejected=await manager.call(path,undefined,'DELETE');
+      assert.equal(rejected.status,409);
+      assert.match(rejected.data.message,/đã phát sinh đơn hàng/);
+      assert.ok((await manager.ok('/manage/products')).some(row=>row.id===sample.id&&row.status==='AN'&&row.hasOrders));
+      assert.ok((await customer.ok('/orders/'+id)).items.some(item=>item.variantId===v.id));
+    }finally{
+      await manager.ok(path+'/status',{status:'DANG_BAN'},'PUT');
+    }
+  });
   await t.test('Đối chiếu tồn kho bằng sổ kho không có chênh lệch',async()=>{const rows=await query('SELECT k.BienTheID FROM TonKho k LEFT JOIN (SELECT BienTheID,SUM(ThayDoiTon) t,SUM(ThayDoiPhanBo) p FROM BienDongKho GROUP BY BienTheID) s ON s.BienTheID=k.BienTheID WHERE k.SoLuongTon<>COALESCE(s.t,0) OR k.SoLuongDaPhanBo<>COALESCE(s.p,0)');assert.equal(rows.length,0);});
  }finally{await pool.end();}
 });

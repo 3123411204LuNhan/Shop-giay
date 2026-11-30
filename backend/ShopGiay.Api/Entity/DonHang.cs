@@ -1,3 +1,6 @@
+using ShopGiay.Infrastructure;
+using static ShopGiay.Infrastructure.OrderQueries;
+
 namespace ShopGiay.Entity;
 public sealed class DonHang
 {
@@ -28,6 +31,29 @@ public sealed class DonHang
     public DateTime? NgayHuy { get; private set; }
     public string? LyDoHuy { get; private set; }
     public long? NguoiHuyID { get; private set; }
+
+    // Khóa đơn trước khi áp dụng chuyển trạng thái.
+    public static Task<DonHang?> KhoaDeCapNhat(SqlSession db,long id) => db.One<DonHang>(LockOrder,id);
+    public static Task<DonHang?> KhoaDeThuTien(SqlSession db,long id) => db.One<DonHang>(LockOrderWithMethod,id);
+    public static Task<DonHang?> KhoaDoiSoatTre(SqlSession db,long id) => db.One<DonHang>(LockLateOrder,id);
+
+    // Tạo đơn hàng với thời hạn thanh toán tính theo đồng hồ MySQL.
+    public Task<long> Them(SqlSession db,int? waitMinutes) => db.Insert("""
+        INSERT INTO DonHang(MaDonHang,MaYeuCauTao,KhachHangID,HoTenNguoiNhan,SoDienThoaiNhan,DiaChiNhan,GhiChu,
+            PhuongThucID,TienHang,TienGiam,PhiVanChuyen,HanThanhToan)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? MINUTE))
+        """,MaDonHang,MaYeuCauTao,KhachHangID,HoTenNguoiNhan,SoDienThoaiNhan,DiaChiNhan,GhiChu,
+        PhuongThucID,TienHang,TienGiam,PhiVanChuyen,waitMinutes);
+
+    public Task LuuHuyDon(SqlSession db) => db.Execute(CancelOrder,TrangThai,NgayHuy,NguoiHuyID,LyDoHuy,DonHangID);
+    public Task LuuTienDo(SqlSession db) => db.Execute("UPDATE DonHang SET TrangThai=?,NgayGiao=?,NgayHoanThanh=?,PhienBan=PhienBan+1 WHERE DonHangID=?",
+        TrangThai,NgayGiao,NgayHoanThanh,DonHangID);
+    public Task LuuVanChuyen(SqlSession db,string? carrier,string? tracking) => db.Execute(UpdateDelivery,TrangThaiGiaoHang,carrier,tracking,DonHangID);
+    public Task LuuHoanGiao(SqlSession db) => db.Execute("UPDATE DonHang SET TrangThai=?,TrangThaiGiaoHang=?,NgayHuy=?,NguoiHuyID=?,LyDoHuy=?,PhienBan=PhienBan+1 WHERE DonHangID=?",
+        TrangThai,TrangThaiGiaoHang,NgayHuy,NguoiHuyID,LyDoHuy,DonHangID);
+    public Task XoaHanThanhToan(SqlSession db) => db.Execute("UPDATE DonHang SET HanThanhToan=NULL WHERE DonHangID=?",DonHangID);
+    public Task DanhDauDangGiao(SqlSession db) => db.Execute("UPDATE DonHang SET TrangThaiGiaoHang='DANG_GIAO' WHERE DonHangID=?",DonHangID);
+    public Task DanhDauDaGiao(SqlSession db) => db.Execute("UPDATE DonHang SET TrangThaiGiaoHang='DA_GIAO' WHERE DonHangID=?",DonHangID);
     // Kiểm tra đơn còn ở trạng thái cho phép hủy trước khi giao.
     public bool ChoPhepHuy() => TrangThai is "CHO_XAC_NHAN" or "DA_XAC_NHAN" or "DANG_CHUAN_BI";
 
