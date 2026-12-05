@@ -7,7 +7,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api/admin/accounts")]
-public sealed class UserController(UserControl users,SessionControl session) : ControllerBase
+public sealed class UserView(UserControl users,SessionControl session) : ControllerBase
 {
     [HttpGet]
     public Task<List<dynamic>> List(CancellationToken token)

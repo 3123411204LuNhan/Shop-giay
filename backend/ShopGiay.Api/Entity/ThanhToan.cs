@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class ThanhToan
@@ -25,4 +27,23 @@ public sealed class ThanhToan
         if (tienThucThu is decimal amount) SoTien = amount;
         (TrangThai,NgayXacNhan,NguoiXacNhanID,BangChung) = ("DA_XAC_NHAN",thoiDiem,actor,proof);
     }
+
+    // Tạo khoản chờ thu theo tổng tiền của đơn mới.
+    public static Task Them(SqlSession db,ThanhToan pay) =>
+        db.Execute("INSERT INTO ThanhToan(DonHangID,PhuongThucID,MaYeuCau,SoTien) VALUES(?,?,?,?)",
+            pay.DonHangID,pay.PhuongThucID,pay.MaYeuCau,pay.SoTien);
+
+    // Khóa khoản chờ thu theo mã giao dịch.
+    public static Task<ThanhToan?> Khoa(SqlSession db,long id) =>
+        db.One<ThanhToan>(OrderQueries.LockPayment,id);
+
+    // Khóa khoản thu gần nhất của đơn để đối soát tiền đến muộn.
+    public static Task<ThanhToan?> KhoaCuoiCuaDon(SqlSession db,long id) =>
+        db.One<ThanhToan>(OrderQueries.LockLatestPayment,id);
+
+    // Lưu trạng thái thu, số tiền và bằng chứng đã ghi trên Entity.
+    public static Task LuuXacNhan(SqlSession db,ThanhToan pay) =>
+        db.Execute("""
+            UPDATE ThanhToan SET TrangThai=?,SoTien=?,NgayXacNhan=?,NguoiXacNhanID=?,BangChung=? WHERE ThanhToanID=?
+            """,pay.TrangThai,pay.SoTien,pay.NgayXacNhan,pay.NguoiXacNhanID,pay.BangChung,pay.ThanhToanID);
 }

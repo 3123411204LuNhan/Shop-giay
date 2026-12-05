@@ -9,12 +9,12 @@ Cài .NET 10 SDK, Node.js 22.12 trở lên và MySQL 8.0.16 trở lên. Trong Po
 | Thành phần | Trách nhiệm |
 |---|---|
 | `frontend/` | React và Vite, trang HTML, CSS và ảnh công khai. |
-| `backend/ShopGiay.Api/Boundary/` | Điểm vào HTTP, kiểm tra đầu vào và trả JSON. |
-| `backend/ShopGiay.Api/Control/` | Điều phối ca sử dụng, xác định phiên và thực hiện giao dịch MySQL. |
-| `backend/ShopGiay.Api/Entity/` | Trạng thái và quy tắc của các lớp nghiệp vụ trong Class Diagram. |
-| `backend/ShopGiay.Api/Infrastructure/Repositories/` | Đọc MySQL bằng Dapper thành các đối tượng có kiểu và lưu thay đổi trong giao dịch của Control. |
+| `backend/ShopGiay.Api/Boundary/` | Các lớp `*View` nhận HTTP, kiểm tra đầu vào và trả JSON. |
+| `backend/ShopGiay.Api/Control/` | Điều phối ca sử dụng, xác định phiên và quản lý giao dịch MySQL. |
+| `backend/ShopGiay.Api/Entity/` | Trạng thái, quy tắc nghiệp vụ và phương thức đọc/khóa/lưu dữ liệu của từng lớp. |
+| `backend/ShopGiay.Api/Infrastructure/` | Kết nối SQL/Dapper, câu truy vấn, SMTP, ảnh tải lên, sổ kho và tác vụ nền. |
 
-Với thao tác ghi, Boundary gọi Control. Control dùng Repository để tải Entity, gọi quy tắc trên đối tượng rồi lưu trạng thái và lịch sử liên quan. Ví dụ, `OrderControl` khóa đơn qua `OrderRepository`, gọi `DonHang.HuyDon()` và giải phóng tồn đã giữ trong cùng giao dịch. Các truy vấn chỉ đọc có thể trả dữ liệu hiển thị trực tiếp. Phương thức tham gia luồng có ghi chú `//` bằng tiếng Việt về nhiệm vụ, thứ tự xử lý và các điều kiện cần chú ý.
+Luồng BCE là `View → Control → Entity`, không có tầng Repository. Control truyền `SqlSession` của giao dịch hiện tại vào Entity để đọc/khóa/lưu dữ liệu; Entity không tự mở kết nối hay giao dịch. Ví dụ, `OrderView` gọi `OrderControl`, khóa đơn qua `DonHang.KhoaDeCapNhat()`, gọi `DonHang.HuyDon()` rồi lưu và giải phóng tồn đã giữ trong cùng giao dịch. Truy vấn kết hợp để hiển thị dữ liệu và nhận diện phiên nằm trong Control. Các hàm kỹ thuật như `Sql`, `ImageStore`, `OtpMail` vẫn nằm trong Infrastructure.
 
 Khi phát triển, Vite chạy độc lập trên `PORT` (mặc định 5173) và chuyển yêu cầu `/api` đến ASP.NET Core ở `API_PORT` (mặc định 5174). Trong production, ASP.NET Core phục vụ cả API và giao diện đã build trong `frontend/dist` trên `PORT`. Tác vụ .NET kiểm tra đơn hết hạn thanh toán mỗi 15 giây.
 
@@ -194,7 +194,7 @@ Shop-giay/
   frontend/src/styles.css        Bố cục và giao diện responsive
   frontend/src/extras.css        Các thành phần bổ sung
   backend/ShopGiay.Api/Program.cs      Khởi động ASP.NET Core
-  backend/ShopGiay.Api/Boundary/       Controller của API
+  backend/ShopGiay.Api/Boundary/       Các View của API (điểm vào HTTP)
   backend/ShopGiay.Api/Control/        Điều phối nghiệp vụ
   backend/ShopGiay.Api/Entity/         Các lớp nghiệp vụ
   backend/ShopGiay.Api/Infrastructure/ SQL, SMTP, ảnh tải lên và tác vụ nền

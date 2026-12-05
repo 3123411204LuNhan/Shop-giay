@@ -7,7 +7,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class PromotionController(PromotionControl promotions,SessionControl session) : ControllerBase
+public sealed class PromotionView(PromotionControl promotions,SessionControl session) : ControllerBase
 {
     [HttpGet("promotions")]
     public Task<List<dynamic>> Public(CancellationToken token) => promotions.List(true,token);

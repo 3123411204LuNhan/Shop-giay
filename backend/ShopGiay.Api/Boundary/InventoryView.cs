@@ -8,7 +8,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api/manage")]
-public sealed class InventoryController(InventoryControl inventory,SessionControl session) : ControllerBase
+public sealed class InventoryView(InventoryControl inventory,SessionControl session) : ControllerBase
 {
     [HttpGet("stock")]
     public Task<List<dynamic>> Stock(string? productId,CancellationToken token)

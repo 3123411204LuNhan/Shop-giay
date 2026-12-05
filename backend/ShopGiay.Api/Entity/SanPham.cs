@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class SanPham
@@ -26,9 +28,26 @@ public sealed class SanPham
     }
 
     // Chuyển trạng thái kinh doanh và chuẩn hóa tên trạng thái nháp của dữ liệu cũ.
-    public void DatTrangThai(string trangThai) => TrangThai = trangThai switch {
+    public void DatTrangThai(string trangThai) => TrangThai = 
+    trangThai switch {
         "NHAP" => "AN",
         "AN" or "DANG_BAN" or "NGUNG_BAN" => trangThai,
         _ => throw new DomainRuleException("Trạng thái sản phẩm không hợp lệ.")
     };
+
+    // Đọc sản phẩm có khóa để thay đổi nội dung hoặc trạng thái bán.
+    public static Task<SanPham?> KhoaDeCapNhat(SqlSession db,long id) =>
+        db.One<SanPham>(CatalogQueries.LockProduct,id);
+
+    // Lưu thông tin sản phẩm mới và trả mã dùng cho ảnh và nhật ký.
+    public static Task<long> Them(SqlSession db,SanPham p) =>
+        db.Insert(CatalogQueries.InsertProduct,p.MaSanPham,p.TenSanPham,p.MoTa,p.GiaBan,p.DanhMucID,p.ThuongHieuID,p.TrangThai,p.NguoiTaoID);
+
+    // Ghi nội dung, giá và phân loại đã được Entity cập nhật.
+    public static Task LuuThongTin(SqlSession db,SanPham p) =>
+        db.Execute(CatalogQueries.UpdateProduct,p.MaSanPham,p.TenSanPham,p.MoTa,p.GiaBan,p.DanhMucID,p.ThuongHieuID,p.SanPhamID);
+
+    // Ghi trạng thái bán của sản phẩm đã khóa.
+    public static Task LuuTrangThai(SqlSession db,SanPham p) =>
+        db.Execute(CatalogQueries.SetProductStatus,p.TrangThai,p.SanPhamID);
 }

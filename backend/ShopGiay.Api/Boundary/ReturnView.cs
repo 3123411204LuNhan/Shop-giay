@@ -8,7 +8,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class ReturnController(ReturnControl returns,SessionControl session,ImageStore images) : ControllerBase
+public sealed class ReturnView(ReturnControl returns,SessionControl session,ImageStore images) : ControllerBase
 {
     // Lấy khách từ phiên rồi chuyển nội dung đánh giá của dòng đơn cho Control.
     [HttpPost("reviews")]

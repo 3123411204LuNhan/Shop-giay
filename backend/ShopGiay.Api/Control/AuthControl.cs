@@ -8,7 +8,7 @@ using static ShopGiay.Infrastructure.ApiInput;
 
 namespace ShopGiay.Control;
 
-public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMemoryCache cooldown,AccountRepository accounts)
+public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMemoryCache cooldown)
 {
     private const string Invalid = "Mã xác minh không hợp lệ, đã hết hạn hoặc đã được sử dụng.";
     private const string Wait = "Vui lòng chờ 60 giây trước khi yêu cầu mã mới.";
@@ -23,7 +23,7 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
         var password = body.String("password") ?? "";
         var token = context.RequestAborted;
         return await sql.Run<object>(async db => {
-            var account = await accounts.TimDangNhap(db,login);
+            var account = await TaiKhoan.TimDangNhap(db,login);
             if (account is null || !Password.Verify(password,account.MatKhauHash)) {
                 if (account is not null)
                     await db.Execute("UPDATE TaiKhoan SET SoLanDangNhapSai=SoLanDangNhapSai+1,KhoaDenLuc=IF(SoLanDangNhapSai>=5,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),KhoaDenLuc) WHERE TaiKhoanID=?",account.TaiKhoanID);
@@ -51,7 +51,7 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
         if (!Password.ValidEmail(email) || email.Length > 100) throw new ApiException("Email không hợp lệ.");
         var hash = Password.Hash(password);
         var id = await sql.Transaction(async db => {
-            var id = await accounts.Them(db,TaiKhoan.DangKy(email,hash,name,body.Text("phone",20).NullIfEmpty()));
+            var id = await TaiKhoan.Them(db,TaiKhoan.DangKy(email,hash,name,body.Text("phone",20).NullIfEmpty()));
             await db.Execute("INSERT INTO TaiKhoanVaiTro(TaiKhoanID,VaiTroID) SELECT ?,VaiTroID FROM VaiTro WHERE MaVaiTro='CUSTOMER'",id);
             return id;
         },context.RequestAborted);
@@ -63,7 +63,7 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     private async Task CreateSession(SqlSession db,HttpContext context,long id)
     {
         var value = Password.Token();
-        await accounts.ThemPhien(db,new PhienDangNhap {
+        await PhienDangNhap.Them(db,new PhienDangNhap {
             TaiKhoanID = id, TokenHash = Password.TokenHash(value), HetHanLuc = DateTime.UtcNow.AddDays(7)
         });
         var options = SessionControl.CookieOptions(context);
@@ -76,10 +76,10 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     {
         if (context.Request.Cookies.TryGetValue(session.Cookie,out var value) && Password.ValidToken(value))
             await sql.Transaction(async db => {
-                var phien = await accounts.KhoaPhien(db,Password.TokenHash(value));
+                var phien = await PhienDangNhap.Khoa(db,Password.TokenHash(value));
                 if (phien is null) return Ok;
                 phien.ThuHoi(DateTime.UtcNow);
-                await accounts.LuuPhien(db,phien);
+                await PhienDangNhap.Luu(db,phien);
                 return Ok;
             },context.RequestAborted);
         context.Response.Cookies.Delete(session.Cookie,SessionControl.CookieOptions(context));
@@ -89,9 +89,9 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     // Khóa tài khoản của người dùng và chỉ cho cập nhật thông tin hồ sơ cho phép.
     public Task<object> Profile(long user,JsonElement body,CancellationToken token) =>
         sql.Transaction(async db => {
-            var account = await accounts.KhoaHoatDong(db,user) ?? throw new ApiException("Vui lòng đăng nhập để tiếp tục.",401);
+            var account = await TaiKhoan.KhoaHoatDong(db,user) ?? throw new ApiException("Vui lòng đăng nhập để tiếp tục.",401);
             account.CapNhatHoSo(body.Required("name","họ tên",150),body.Text("phone",20).NullIfEmpty(),body.Text("address",500).NullIfEmpty());
-            await accounts.LuuHoSo(db,account);
+            await TaiKhoan.LuuHoSo(db,account);
             return Ok;
         },token);
 
@@ -100,8 +100,8 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     {
         var hash = Password.Hash(Password.Validate(body.String("password")));
         await sql.Transaction(async db => {
-            var account = await accounts.KhoaHoatDong(db,id);
-            var sessionRow = await accounts.KhoaPhien(db,Password.TokenHash(context.Request.Cookies[session.Cookie]!));
+            var account = await TaiKhoan.KhoaHoatDong(db,id);
+            var sessionRow = await PhienDangNhap.Khoa(db,Password.TokenHash(context.Request.Cookies[session.Cookie]!));
             if (account is null || sessionRow is null || sessionRow.TaiKhoanID != id || !sessionRow.ConHieuLuc(DateTime.UtcNow))
                 throw new ApiException("Vui lòng đăng nhập để tiếp tục.",401);
             await SavePassword(db,account,hash);
@@ -132,7 +132,7 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
                 if (await db.One("SELECT YeuCauID FROM DatLaiMatKhau WHERE TaiKhoanID=? AND MaXacMinhHash IS NOT NULL AND NgayTao>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 60 SECOND) LIMIT 1",id) is not null)
                     throw new ApiException(Wait,429);
                 await db.Execute("UPDATE DatLaiMatKhau SET DaSuDungLuc=UTC_TIMESTAMP() WHERE TaiKhoanID=? AND DaSuDungLuc IS NULL",id);
-                await accounts.ThemMa(db,new DatLaiMatKhau { TaiKhoanID = id.Value, TokenHash = hash, MaXacMinhHash = OtpHash(challenge,code) });
+                await DatLaiMatKhau.Them(db,new DatLaiMatKhau { TaiKhoanID = id.Value, TokenHash = hash, MaXacMinhHash = OtpHash(challenge,code) });
                 return true;
             },token);
             try { await mail.Deliver(email,code,challenge,hasAccount,token); }
@@ -153,8 +153,8 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     {
         var id = await db.Value<long?>("SELECT TaiKhoanID FROM DatLaiMatKhau WHERE TokenHash=?",hash);
         if (id is null) throw new ApiException(Invalid);
-        var account = await accounts.KhoaHoatDong(db,id.Value) ?? throw new ApiException(Invalid);
-        var reset = await accounts.KhoaMa(db,hash) ?? throw new ApiException(Invalid);
+        var account = await TaiKhoan.KhoaHoatDong(db,id.Value) ?? throw new ApiException(Invalid);
+        var reset = await DatLaiMatKhau.Khoa(db,hash) ?? throw new ApiException(Invalid);
         return (account,reset);
     }
 
@@ -171,12 +171,12 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
             if (expected is null || !row.ConHieuLuc(DateTime.UtcNow)) throw new ApiException(Invalid);
             if (!CryptographicOperations.FixedTimeEquals(OtpHash(challenge,code),expected)) {
                 row.GhiLanSai(DateTime.UtcNow);
-                await accounts.LuuMa(db,row);
+                await DatLaiMatKhau.Luu(db,row);
                 return row.SoLanThu >= 5 ? "Bạn đã nhập sai 5 lần. Vui lòng yêu cầu mã mới." : "Mã xác minh chưa đúng.";
             }
             row.DanhDauDaSuDung(DateTime.UtcNow);
-            await accounts.LuuMa(db,row);
-            await accounts.ThemMa(db,new DatLaiMatKhau { TaiKhoanID = row.TaiKhoanID, TokenHash = Password.TokenHash(resetToken) });
+            await DatLaiMatKhau.Luu(db,row);
+            await DatLaiMatKhau.Them(db,new DatLaiMatKhau { TaiKhoanID = row.TaiKhoanID, TokenHash = Password.TokenHash(resetToken) });
             return null;
         },token);
         if (error != null) throw new ApiException(error);
@@ -202,7 +202,7 @@ public sealed class AuthControl(Sql sql,SessionControl session,OtpMail mail,IMem
     {
         var id = account.TaiKhoanID;
         account.DoiMatKhau(hash,DateTime.UtcNow);
-        await accounts.LuuMatKhau(db,account);
+        await TaiKhoan.LuuMatKhau(db,account);
         await db.Execute("UPDATE DatLaiMatKhau SET DaSuDungLuc=UTC_TIMESTAMP() WHERE TaiKhoanID=? AND DaSuDungLuc IS NULL",id);
         await db.Execute("UPDATE PhienDangNhap SET ThuHoiLuc=UTC_TIMESTAMP() WHERE TaiKhoanID=?",id);
     }

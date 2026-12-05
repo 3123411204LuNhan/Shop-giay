@@ -7,7 +7,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class AuthController(AuthControl auth,SessionControl session) : ControllerBase
+public sealed class AuthView(AuthControl auth,SessionControl session) : ControllerBase
 {
     // Nhận thông tin đăng nhập đã giới hạn tần suất rồi chuyển cho Control của phiên hiện tại.
     [HttpPost("auth/login"), EnableRateLimiting("auth")]

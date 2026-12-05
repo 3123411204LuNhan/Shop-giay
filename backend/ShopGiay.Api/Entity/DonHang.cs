@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 public sealed class DonHang
 {
@@ -83,4 +85,46 @@ public sealed class DonHang
     // Ghi trạng thái hủy và thông tin truy vết chung cho hủy trước giao và hoàn giao.
     private void GhiHuy(long? actor,string lyDo,DateTime thoiDiem) =>
         (TrangThai,NgayHuy,LyDoHuy,NguoiHuyID) = ("DA_HUY",thoiDiem,lyDo,actor);
+
+    // Khóa bản ghi đơn và ánh xạ dữ liệu MySQL thành Entity.
+    public static Task<DonHang?> KhoaDeCapNhat(SqlSession db,long id) =>
+        db.One<DonHang>(OrderQueries.LockOrder,id);
+
+    // Ghi trạng thái và thông tin hủy từ Entity trong giao dịch của Control.
+    public static Task LuuHuyDon(SqlSession db,DonHang donHang) =>
+        db.Execute(OrderQueries.CancelOrder,donHang.TrangThai,donHang.NgayHuy,
+            donHang.NguoiHuyID,donHang.LyDoHuy,donHang.DonHangID);
+
+    // Tạo đơn với các khoản tiền đã chốt và thời hạn thu dựa trên đồng hồ MySQL.
+    public static Task<long> Them(SqlSession db,DonHang don,int? phutChoThu) =>
+        db.Insert("""
+            INSERT INTO DonHang(MaDonHang,MaYeuCauTao,KhachHangID,HoTenNguoiNhan,SoDienThoaiNhan,DiaChiNhan,GhiChu,
+                PhuongThucID,TienHang,TienGiam,PhiVanChuyen,HanThanhToan)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? MINUTE))
+            """,don.MaDonHang,don.MaYeuCauTao,don.KhachHangID,don.HoTenNguoiNhan,don.SoDienThoaiNhan,don.DiaChiNhan,
+            don.GhiChu,don.PhuongThucID,don.TienHang,don.TienGiam,don.PhiVanChuyen,phutChoThu);
+
+    // Lưu bước xử lý và các mốc giao, hoàn tất từ Entity.
+    public static Task LuuTienDo(SqlSession db,DonHang don) =>
+        db.Execute("UPDATE DonHang SET TrangThai=?,NgayGiao=?,NgayHoanThanh=?,PhienBan=PhienBan+1 WHERE DonHangID=?",
+            don.TrangThai,don.NgayGiao,don.NgayHoanThanh,don.DonHangID);
+
+    // Lưu trạng thái vận chuyển và chỉ thay thông tin theo dõi khi được gửi kèm.
+    public static Task LuuVanChuyen(SqlSession db,DonHang don,string? donVi,string? maVanDon) =>
+        db.Execute(OrderQueries.UpdateDelivery,don.TrangThaiGiaoHang,donVi,maVanDon,don.DonHangID);
+
+    // Lưu thông tin đơn bị hủy vì đã nhận lại kiện giao thất bại.
+    public static Task LuuHoanGiao(SqlSession db,DonHang don) =>
+        db.Execute("""
+            UPDATE DonHang SET TrangThai=?,TrangThaiGiaoHang=?,NgayHuy=?,NguoiHuyID=?,LyDoHuy=?,PhienBan=PhienBan+1
+            WHERE DonHangID=?
+            """,don.TrangThai,don.TrangThaiGiaoHang,don.NgayHuy,don.NguoiHuyID,don.LyDoHuy,don.DonHangID);
+
+    // Khóa đơn cùng mã phương thức để đối chiếu điều kiện COD hoặc chuyển khoản.
+    public static Task<DonHang?> KhoaDeThuTien(SqlSession db,long id) =>
+        db.One<DonHang>(OrderQueries.LockOrderWithMethod,id);
+
+    // Khóa đơn đã hủy cùng phương thức để kiểm tra tiền về sau thời hạn.
+    public static Task<DonHang?> KhoaDeDoiSoatTre(SqlSession db,long id) =>
+        db.One<DonHang>(OrderQueries.LockLateOrder,id);
 }

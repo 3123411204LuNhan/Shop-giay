@@ -4,7 +4,7 @@ using ShopGiay.Control;
 namespace ShopGiay.Boundary;
 
 [ApiController]
-public sealed class CheckoutController(SessionControl session,CheckoutControl checkout) : ControllerBase
+public sealed class CheckoutView(SessionControl session,CheckoutControl checkout) : ControllerBase
 {
     // Nhận dữ liệu giỏ để tính báo giá mà không tạo đơn.
     [HttpPost("/api/checkout/quote")]

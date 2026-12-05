@@ -1,3 +1,5 @@
+using ShopGiay.Entity;
+
 namespace ShopGiay.Infrastructure;
 
 public static class StockLedger
@@ -5,9 +7,9 @@ public static class StockLedger
     // Khóa số dư, áp dụng quy tắc của TonKho, lưu giá trị mới rồi ghi một dòng sổ kho.
     public static async Task Change(SqlSession db,long? actor,long variant,string type,int physical,int reserved,long? detail,long? receipt,string reason)
     {
-        var balance = await InventoryRepository.KhoaTon(db,variant) ?? throw new ApiException("Không tìm thấy tồn kho.",404);
+        var balance = await TonKho.Khoa(db,variant) ?? throw new ApiException("Không tìm thấy tồn kho.",404);
         if (!balance.ApDungBienDong(physical,reserved)) throw new ApiException("Không đủ tồn khả dụng hoặc số phân bổ không hợp lệ.");
-        await InventoryRepository.LuuTon(db,variant,balance);
+        await TonKho.Luu(db,variant,balance);
         await db.Execute("""
             INSERT INTO BienDongKho(BienTheID,LoaiBienDong,ThayDoiTon,ThayDoiPhanBo,TonSau,PhanBoSau,ChiTietDonHangID,ChiTietPhieuKhoID,NguoiThucHienID,MaThaoTac,LyDo)
             VALUES(?,?,?,?,?,?,?,?,?,?,?)

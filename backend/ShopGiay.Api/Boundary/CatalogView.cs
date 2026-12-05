@@ -5,7 +5,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class CatalogController(CatalogControl catalog) : ControllerBase
+public sealed class CatalogView(CatalogControl catalog) : ControllerBase
 {
     [HttpGet("catalog")]
     public async Task<IActionResult> Browse(CancellationToken token)

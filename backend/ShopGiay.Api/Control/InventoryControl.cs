@@ -1,11 +1,12 @@
 using System.Text.Json;
+using ShopGiay.Entity;
 using ShopGiay.Infrastructure;
 using static ShopGiay.Infrastructure.ApiInput;
 using Q = ShopGiay.Infrastructure.InventoryQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
+public sealed class InventoryControl(Sql sql)
 {
     public Task<List<dynamic>> List(string? product,CancellationToken token) =>
         sql.Run(db => db.Rows(Q.Stock.Replace("{slot0}",product is null ? "" : "WHERE b.SanPhamID=?"),
@@ -37,7 +38,7 @@ public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
                     return new { id = (long)old.id };
                 }
             } else {
-                var receipt = await inventory.KhoaPhieu(db,id.Value) ?? throw new ApiException("Không tìm thấy phiếu.",404);
+                var receipt = await PhieuKho.Khoa(db,id.Value) ?? throw new ApiException("Không tìm thấy phiếu.",404);
                 if (!receipt.LaPhieuNhap()) throw new ApiException("Chỉ được sửa phiếu nháp.");
             }
 
@@ -78,7 +79,7 @@ public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
                 var quantity = line.Quantity;
                 int? baseline = null;
                 if (line.Counted is int counted) {
-                    var stock = await InventoryRepository.KhoaTon(db,line.Variant)
+                    var stock = await TonKho.Khoa(db,line.Variant)
                         ?? throw new ApiException("Không tìm thấy tồn kho.",404);
                     baseline = stock.SoLuongTon;
                     if (line.Baseline is int expected && expected != baseline)
@@ -97,9 +98,9 @@ public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
     // Khóa phiếu, chuyển trạng thái rồi đối chiếu và ghi sổ các dòng trong một giao dịch.
     public Task<object> Confirm(long id,long actor,CancellationToken token) =>
         sql.Transaction(async db => {
-            var receipt = await inventory.KhoaPhieu(db,id) ?? throw new ApiException("Không tìm thấy phiếu.",404);
+            var receipt = await PhieuKho.Khoa(db,id) ?? throw new ApiException("Không tìm thấy phiếu.",404);
             if (!receipt.HoanTatPhieu(actor,DateTime.UtcNow)) return Ok;
-            var lines = await inventory.TaiDongPhieu(db,id);
+            var lines = await ChiTietPhieuKho.KhoaTheoPhieu(db,id);
             if (lines.Count == 0) throw new ApiException("Phiếu không có dòng hàng.");
             foreach (var line in lines) {
                 var variant = line.BienTheID;
@@ -107,7 +108,7 @@ public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
                     throw new ApiException("Tồn sổ đã thay đổi. Hãy kiểm đếm và lưu lại phiếu nháp.",409);
                 await StockLedger.Change(db,actor,variant,receipt.LoaiPhieu,line.SoLuongThayDoi,0,null,line.ChiTietPhieuKhoID,receipt.LyDo);
             }
-            await inventory.LuuTrangThai(db,receipt);
+            await PhieuKho.LuuTrangThai(db,receipt);
             await db.Audit(actor,"XAC_NHAN_PHIEU_KHO","PhieuKho",id,receipt.LyDo);
             return Ok;
         },token);
@@ -115,9 +116,9 @@ public sealed class InventoryControl(Sql sql,InventoryRepository inventory)
     // Hủy phiếu nháp qua Entity rồi lưu trạng thái và lý do trong cùng giao dịch.
     public Task<object> Cancel(long id,long actor,JsonElement body,CancellationToken token) =>
         sql.Transaction(async db => {
-            var receipt = await inventory.KhoaPhieu(db,id) ?? throw new ApiException("Không tìm thấy phiếu.",404);
+            var receipt = await PhieuKho.Khoa(db,id) ?? throw new ApiException("Không tìm thấy phiếu.",404);
             if (!receipt.Huy()) return Ok;
-            await inventory.LuuTrangThai(db,receipt);
+            await PhieuKho.LuuTrangThai(db,receipt);
             await db.Audit(actor,"HUY_NHAP_KHO","PhieuKho",id,body.Required("reason","lý do hủy"));
             return Ok;
         },token);

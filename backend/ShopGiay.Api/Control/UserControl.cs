@@ -6,14 +6,14 @@ using Q = ShopGiay.Infrastructure.UserQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class UserControl(Sql sql,AccountRepository accounts)
+public sealed class UserControl(Sql sql)
 {
     public Task<List<dynamic>> List(CancellationToken token) => sql.Run(db => db.Rows(Q.List),token);
 
     // Khóa tài khoản và các vai trò hiện có trước khi kiểm tra quyền thay đổi.
     private async Task<(TaiKhoan Account,string[] Roles)> Lock(SqlSession db,long id)
     {
-        var account = await accounts.KhoaTaiKhoan(db,id) ?? throw new ApiException("Tài khoản không tồn tại.",404);
+        var account = await TaiKhoan.KhoaDeQuanTri(db,id) ?? throw new ApiException("Tài khoản không tồn tại.",404);
         var roles = await db.Rows(Q.LockRoles,id);
         return (account,roles.Select(x => (string)x.role).ToArray());
     }
@@ -28,7 +28,7 @@ public sealed class UserControl(Sql sql,AccountRepository accounts)
         var name = body.Required("name","họ tên",150);
         var hash = Password.Hash(Password.Validate(body.String("password")));
         return sql.Transaction<object>(async db => {
-            var id = await accounts.Them(db,TaiKhoan.DangKy(email,hash,name));
+            var id = await TaiKhoan.Them(db,TaiKhoan.DangKy(email,hash,name));
             await db.Execute(Q.AssignRole,id,actor,role);
             await db.Audit(actor,"TAO_TAI_KHOAN","TaiKhoan",id,role);
             return new { id };
@@ -54,7 +54,7 @@ public sealed class UserControl(Sql sql,AccountRepository accounts)
             if (admins.Count == 1 && (long)admins[0].id == id && (status != "HOAT_DONG" || (change && role != "SYSTEM_ADMIN")))
                 throw new ApiException("Không thể vô hiệu hóa quản trị viên cuối cùng.");
             account.Account.CapNhatQuanTri(body.Required("name","họ tên",150),status);
-            await accounts.LuuQuanTri(db,account.Account);
+            await TaiKhoan.LuuQuanTri(db,account.Account);
             if (change) await db.Execute(Q.ChangeRole,role,actor,id);
             await db.Execute(Q.RevokeSessions,id);
             await db.Audit(actor,"SUA_PHAN_QUYEN","TaiKhoan",id,(roleProvided ? role : string.Join(", ",account.Roles)) + " / " + status);

@@ -4,7 +4,7 @@ using ShopGiay.Infrastructure;
 namespace ShopGiay.Control;
 
 public sealed record SessionUser(long Id, string Name, string Email, string? Phone, string? Address, string Username, string[] Roles);
-public sealed class SessionControl(Sql sql,AccountRepository accounts)
+public sealed class SessionControl(Sql sql)
 {
     public SessionUser? User { get; private set; }
     public string Area { get; private set; } = "customer";
@@ -41,11 +41,23 @@ public sealed class SessionControl(Sql sql,AccountRepository accounts)
         if (request.Cookies.ContainsKey("sole_session")) context.Response.Cookies.Delete("sole_session", options);
         if (!request.Cookies.TryGetValue(cookie, out var token)) return;
         if (Password.ValidToken(token)) {
-            var rows = await sql.Run(db => accounts.NhanDien(db,Password.TokenHash(token)),context.RequestAborted);
+            var rows = await sql.Run(db => NhanDien(db,Password.TokenHash(token)),context.RequestAborted);
             var roles = rows.Select(x => x.MaVaiTro).ToArray();
             if (rows.FirstOrDefault() is { } account && VaiTro.KiemTraQuyen(Area,roles))
                 User = new(account.TaiKhoanID,account.HoTen,account.Email,account.SoDienThoai,account.DiaChi,account.TenDangNhap,roles);
         }
         if (User is null) context.Response.Cookies.Delete(cookie,options);
     }
+
+    private sealed record DongNhanDien(long TaiKhoanID,string HoTen,string Email,string? SoDienThoai,string? DiaChi,string TenDangNhap,string MaVaiTro);
+
+    // Đọc hồ sơ và vai trò trong một truy vấn để xác định phiên còn hiệu lực nhất quán.
+    private static Task<List<DongNhanDien>> NhanDien(SqlSession db,byte[] hash) =>
+        db.Rows<DongNhanDien>("""
+            SELECT t.TaiKhoanID,t.HoTen,t.Email,t.SoDienThoai,t.DiaChi,t.TenDangNhap,v.MaVaiTro
+            FROM PhienDangNhap p JOIN TaiKhoan t ON t.TaiKhoanID=p.TaiKhoanID
+            JOIN TaiKhoanVaiTro tv ON tv.TaiKhoanID=t.TaiKhoanID JOIN VaiTro v ON v.VaiTroID=tv.VaiTroID
+            WHERE p.TokenHash=? AND p.ThuHoiLuc IS NULL AND p.HetHanLuc>UTC_TIMESTAMP()
+            AND t.TrangThai='HOAT_DONG' AND t.NgayXoa IS NULL
+            """,hash);
 }

@@ -6,7 +6,7 @@ using Q = ShopGiay.Infrastructure.OrderQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository orders)
+public sealed class OrderControl(Sql sql,StoreSettings settings)
 {
     public Task<List<dynamic>> List(long? customer,CancellationToken token) =>
         sql.Run(db => customer is null ? db.Rows(Q.All) : db.Rows(Q.ForCustomer,customer),token);
@@ -27,7 +27,7 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
 
     // Lấy đơn có khóa ghi trong giao dịch hiện tại hoặc báo không tìm thấy.
     private async Task<DonHang> LockOrder(SqlSession db,long id) =>
-        await orders.TaiDeCapNhat(db,id) ?? throw new ApiException("Không tìm thấy đơn.",404);
+        await DonHang.KhoaDeCapNhat(db,id) ?? throw new ApiException("Không tìm thấy đơn.",404);
 
     // Hủy trên Entity, giải phóng tồn, lưu đơn và ghi lịch sử, khoản hoàn trong cùng giao dịch.
     // Đơn đã hủy trả về ngay để tránh ghi lặp.
@@ -36,12 +36,12 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
         var id = order.DonHangID;
         var status = order.TrangThai;
         if (!order.HuyDon(actor,reason,DateTime.UtcNow)) return;
-        foreach (var phanBo in await orders.KhoaPhanBoDangGiu(db,id)) {
+        foreach (var phanBo in await PhanBoTonKho.KhoaDangGiu(db,id)) {
             var released = phanBo.GiaiPhong(DateTime.UtcNow);
             await StockLedger.Change(db,actor,phanBo.BienTheID,"GIAI_PHONG",0,-released,phanBo.ChiTietDonHangID,null,reason);
-            await orders.LuuPhanBo(db,phanBo);
+            await PhanBoTonKho.Luu(db,phanBo);
         }
-        await orders.LuuHuyDon(db,order);
+        await DonHang.LuuHuyDon(db,order);
         await db.Execute(Q.AppendHistory,id,status,order.TrangThai,actor,reason);
         await db.Execute(Q.CancelPendingPayments,id);
         await StockLedger.ReserveRefunds(db,id,reason);
@@ -65,7 +65,7 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
         foreach (var item in ids) {
             var id = (long)item.id;
             count += await sql.Transaction(async db => {
-                var order = await orders.TaiDeCapNhat(db,id);
+                var order = await DonHang.KhoaDeCapNhat(db,id);
                 if (order is null || !order.ChoPhepHuy() ||
                     order.HanThanhToan is not DateTime deadline || deadline > DateTime.UtcNow ||
                     await db.Value<decimal>(Q.ConfirmedTotal,id) > 0) return 0;
@@ -99,15 +99,15 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
             }
             if (next == "DANG_GIAO") {
                 await db.Execute(Q.MarkShipping,id);
-                foreach (var phanBo in await orders.KhoaPhanBoDangGiu(db,id)) {
+                foreach (var phanBo in await PhanBoTonKho.KhoaDangGiu(db,id)) {
                     var qty = -phanBo.XuatHang(DateTime.UtcNow);
                     await StockLedger.Change(db,actor,phanBo.BienTheID,"BAN_HANG",qty,qty,phanBo.ChiTietDonHangID,null,"Xuất giao đơn");
-                    await orders.LuuPhanBo(db,phanBo);
+                    await PhanBoTonKho.Luu(db,phanBo);
                 }
             }
             if (next == "HOAN_THANH" && paid < order.TongThanhToan)
                 throw new ApiException("Cần xác nhận thu đủ tiền trước khi hoàn thành đơn.");
-            await orders.LuuTienDo(db,order);
+            await DonHang.LuuTienDo(db,order);
             await db.Execute(Q.AppendHistory,id,current,next,actor,body.Text("reason"));
             await db.Audit(actor,"CHUYEN_TRANG_THAI","DonHang",id,next);
             return Ok;
@@ -117,8 +117,8 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
     public Task<object> ConfirmPayment(long payment,long actor,JsonElement body,CancellationToken token) =>
         sql.Transaction(async db => {
             var id = await db.Value<long?>(Q.OrderForPayment,payment) ?? throw new ApiException("Không có giao dịch.");
-            var order = await orders.KhoaDeThuTien(db,id) ?? throw new ApiException("Không tìm thấy đơn.",404);
-            var row = await orders.KhoaThanhToan(db,payment) ?? throw new ApiException("Không có giao dịch.");
+            var order = await DonHang.KhoaDeThuTien(db,id) ?? throw new ApiException("Không tìm thấy đơn.",404);
+            var row = await ThanhToan.Khoa(db,payment) ?? throw new ApiException("Không có giao dịch.");
             if (row.TrangThai == "DA_XAC_NHAN") return Ok;
             if (order.TrangThai == "DA_HUY" || row.TrangThai != "CHO_XAC_NHAN" ||
                 (order.MaPhuongThuc == "COD" && order.TrangThai is not ("DA_GIAO" or "HOAN_THANH")))
@@ -129,7 +129,7 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
                 throw new ApiException("Khoản thu vượt giá trị đơn.");
             var proof = body.Required("proof","bằng chứng thu tiền");
             row.XacNhanThanhToan(actor,proof,DateTime.UtcNow);
-            await orders.LuuXacNhanThu(db,row);
+            await ThanhToan.LuuXacNhan(db,row);
             await db.Execute(Q.ClearDeadline,id);
             await db.Audit(actor,"XAC_NHAN_THU","ThanhToan",payment,proof);
             return Ok;
@@ -142,7 +142,7 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
             if (order.TrangThai != "DANG_GIAO") throw new ApiException("Chỉ xử lý vận chuyển cho đơn đang giao.");
             var reason = body.Required("reason","ghi chú vận chuyển");
             order.CapNhatVanChuyen(body.Text("action"));
-            await orders.LuuVanChuyen(db,order,body.Text("carrier",150).NullIfEmpty(),body.Text("tracking",100).NullIfEmpty());
+            await DonHang.LuuVanChuyen(db,order,body.Text("carrier",150).NullIfEmpty(),body.Text("tracking",100).NullIfEmpty());
             await db.Execute(Q.RecordDelivery,id,"DANG_GIAO","DANG_GIAO",actor,$"Vận chuyển {order.TrangThaiGiaoHang}: {reason}");
             await db.Audit(actor,"VAN_CHUYEN","DonHang",id,reason);
             return Ok;
@@ -177,7 +177,7 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
                 var receiptLine = await db.Insert(Q.AddReceiptLine,receipt,variant,qty,$"Đã nhận {line.SoLuong}, bán lại {qty}. {reason}");
                 await StockLedger.Change(db,actor,variant,"NHAN_TRA",qty,0,null,receiptLine,reason);
             }
-            await orders.LuuHoanGiao(db,order);
+            await DonHang.LuuHoanGiao(db,order);
             await db.Execute(Q.CancelPendingPayments,id);
             await StockLedger.ReserveRefunds(db,id,"Hoàn tiền đơn giao thất bại " + (string)order.MaDonHang);
             await db.Execute(Q.RecordReturn,id,actor,"Đã nhận hàng giao thất bại. " + reason);
@@ -188,15 +188,15 @@ public sealed class OrderControl(Sql sql,StoreSettings settings,OrderRepository 
     // Xác nhận tiền chuyển khoản đến sau khi hủy và lập khoản hoàn theo số thực thu.
     public Task<object> LatePayment(long id,long actor,JsonElement body,CancellationToken token) =>
         sql.Transaction(async db => {
-            var order = await orders.KhoaDeDoiSoatTre(db,id);
+            var order = await DonHang.KhoaDeDoiSoatTre(db,id);
             if (order is null) throw new ApiException("Không tìm thấy đơn.",404);
             if (order.TrangThai != "DA_HUY" || order.MaPhuongThuc != "BANK_TRANSFER")
                 throw new ApiException("Chỉ đối soát chuyển khoản đến sau khi đơn bị hủy.");
-            var pay = await orders.KhoaThanhToanCuoi(db,id) ?? throw new ApiException("Không có giao dịch.");
+            var pay = await ThanhToan.KhoaCuoiCuaDon(db,id) ?? throw new ApiException("Không có giao dịch.");
             if (pay.TrangThai == "DA_XAC_NHAN") return Ok;
             var amount = Integer(body.Field("amount"),1,(long)order.TongThanhToan,"Số tiền nhận phải dương và không vượt tổng đơn.");
             pay.XacNhanThanhToan(actor,body.Required("proof","bằng chứng tiền vào"),DateTime.UtcNow,amount);
-            await orders.LuuXacNhanThu(db,pay);
+            await ThanhToan.LuuXacNhan(db,pay);
             await StockLedger.ReserveRefunds(db,id,"Chuyển khoản đến sau khi đơn đã hủy");
             await db.Audit(actor,"THU_TIEN_DEN_MUON","DonHang",id,"Đối soát và tạo khoản hoàn");
             return Ok;

@@ -7,7 +7,7 @@ using Q = ShopGiay.Infrastructure.PromotionQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class PromotionControl(Sql sql,PromotionRepository promotions)
+public sealed class PromotionControl(Sql sql)
 {
     public Task<List<dynamic>> List(bool publicOnly,CancellationToken token) =>
         sql.Run(db => db.Rows(publicOnly ? Q.Published : Q.List),token);
@@ -36,7 +36,7 @@ public sealed class PromotionControl(Sql sql,PromotionRepository promotions)
 
     // Lấy Entity có khóa ghi hoặc trả lỗi không tìm thấy chương trình.
     private async Task<KhuyenMai> Lock(SqlSession db,long id) =>
-        await promotions.Khoa(db,id) ?? throw new ApiException("Không có chương trình.",404);
+        await KhuyenMai.Khoa(db,id) ?? throw new ApiException("Không có chương trình.",404);
 
     // Dựng chương trình, kiểm tra lịch rồi lưu chương trình và lịch sử tạo cùng lúc.
     public Task<object> Create(long actor,JsonElement body,CancellationToken token)
@@ -51,7 +51,7 @@ public sealed class PromotionControl(Sql sql,PromotionRepository promotions)
         promo.CapNhatDieuKien(fields.Name,fields.Type,fields.Value,fields.Minimum,fields.Maximum);
         promo.DatLich(status,start,end,DateTime.UtcNow);
         return sql.Transaction<object>(async db => {
-            var id = await promotions.Them(db,promo);
+            var id = await KhuyenMai.Them(db,promo);
             await db.Execute("INSERT INTO LichSuKhuyenMai(KhuyenMaiID,NguoiThucHienID,HanhDong,NoiDung) VALUES(?,?,'TAO',?)",id,actor,fields.Name);
             return new { id };
         },token);
@@ -71,7 +71,7 @@ public sealed class PromotionControl(Sql sql,PromotionRepository promotions)
                 var f = Read(body,previous.HinhThuc == "PHAN_TRAM" ? previous.GiamToiDa : null);
                 previous.CapNhatDieuKien(f.Name,f.Type,f.Value,f.Minimum,f.Maximum);
             }
-            await promotions.Luu(db,previous);
+            await KhuyenMai.Luu(db,previous);
             await db.Execute("INSERT INTO LichSuKhuyenMai(KhuyenMaiID,NguoiThucHienID,HanhDong,NoiDung) VALUES(?,?,?,?)",id,actor,status,$"{start:O} → {end:O}");
             return Ok;
         },token);

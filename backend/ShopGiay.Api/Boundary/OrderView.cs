@@ -5,7 +5,7 @@ using static ShopGiay.Infrastructure.ApiInput;
 namespace ShopGiay.Boundary;
 [ApiController]
 [Route("api")]
-public sealed class OrderController(OrderControl orders,SessionControl session) : ControllerBase
+public sealed class OrderView(OrderControl orders,SessionControl session) : ControllerBase
 {
     [HttpGet("orders")]
     public Task<List<dynamic>> Mine(CancellationToken token) => orders.List(session.Require("customer").Id,token);

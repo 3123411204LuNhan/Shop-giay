@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class YeuCauDoiTra
@@ -43,4 +45,21 @@ public sealed class YeuCauDoiTra
             throw new DomainRuleException("Cần tạo đơn thay thế trước khi hoàn tất.");
         (TrangThai,NgayHoanTat) = ("HOAN_TAT",thoiDiem);
     }
+
+    // Tạo hồ sơ yêu cầu với mã chống lặp và trạng thái ban đầu của Entity.
+    public static Task<long> Them(SqlSession db,YeuCauDoiTra request) =>
+        db.Insert(ReturnQueries.CreateRequest,request.MaYeuCau,request.MaChongLap,request.DonHangID,
+            request.KhachHangID,request.LoaiYeuCau,request.LyDo);
+
+    // Khóa yêu cầu để các bước duyệt, nhận và hoàn tất không chồng nhau.
+    public static Task<YeuCauDoiTra?> Khoa(SqlSession db,long id) =>
+        db.One<YeuCauDoiTra>(ReturnQueries.LockRequest,id);
+
+    // Lưu trạng thái, quyết định xét duyệt, đơn đổi và mốc hoàn tất.
+    public static Task Luu(SqlSession db,YeuCauDoiTra request) =>
+        db.Execute("""
+            UPDATE YeuCauDoiTra SET TrangThai=?,NguoiDuyetID=?,NgayDuyet=?,LyDoXuLy=?,NgayHoanTat=?,DonHangDoiMoiID=?
+            WHERE YeuCauDoiTraID=?
+            """,request.TrangThai,request.NguoiDuyetID,request.NgayDuyet,request.LyDoXuLy,request.NgayHoanTat,
+            request.DonHangDoiMoiID,request.YeuCauDoiTraID);
 }

@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class PhieuKho
@@ -36,4 +38,13 @@ public sealed class PhieuKho
         TrangThai = "DA_HUY";
         return true;
     }
+
+    // Khóa phiếu trước khi kiểm tra trạng thái hoặc ghi sổ.
+    public static Task<PhieuKho?> Khoa(SqlSession db,long id) =>
+        db.One<PhieuKho>(InventoryQueries.LockReceipt,id);
+
+    // Lưu trạng thái cùng dấu thời gian và người xác nhận từ Entity.
+    public static Task LuuTrangThai(SqlSession db,PhieuKho phieu) =>
+        db.Execute("UPDATE PhieuKho SET TrangThai=?,NgayXacNhan=?,NguoiXacNhanID=? WHERE PhieuKhoID=?",
+            phieu.TrangThai,phieu.NgayXacNhan,phieu.NguoiXacNhanID,phieu.PhieuKhoID);
 }

@@ -6,7 +6,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class ReportController(ReportControl reports,StoreSettings settings,SessionControl session) : ControllerBase
+public sealed class ReportView(ReportControl reports,StoreSettings settings,SessionControl session) : ControllerBase
 {
     [HttpGet("store-settings")]
     public object Settings() => settings.Public;

@@ -9,7 +9,7 @@ using Q = ShopGiay.Infrastructure.CatalogQueries;
 
 namespace ShopGiay.Control;
 
-public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepository catalog)
+public sealed class CatalogManagement(Sql sql,ImageStore images)
 {
     public Task<List<dynamic>> Products(CancellationToken token) => sql.Run(db => db.Rows(Q.Products),token);
     public Task<List<dynamic>> Variants(string? productId,CancellationToken token) =>
@@ -59,7 +59,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
             product.CapNhatThongTin(body.Required("code","mã sản phẩm",50),name,body.Text("description",8000),
                 Price(body.Field("price")),(int)Id(body.Field("categoryId")),(int)Id(body.Field("brandId")));
             product.DatTrangThai(body.Text("status").NullIfEmpty() ?? "DANG_BAN");
-            var id = await catalog.ThemSanPham(db,product);
+            var id = await SanPham.Them(db,product);
             if (image is not null) url = "/api/product-images/" + await save();
             if (url.Length > 0) await db.Execute(Q.InsertImage,id,url);
             await db.Audit(actor,"TAO_SAN_PHAM","SanPham",id,name);
@@ -72,7 +72,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
     {
         string? replaced = null;
         var result = await ProductWrite(() => images.WithUpload("products",image,save => sql.Transaction(async db => {
-            var p = await catalog.KhoaSanPham(db,id) ?? throw new ApiException("Không tìm thấy sản phẩm.",404);
+            var p = await SanPham.KhoaDeCapNhat(db,id) ?? throw new ApiException("Không tìm thấy sản phẩm.",404);
             var photo = await db.One(Q.LockImage,id);
             string original = photo is null ? "" : (string)photo.image;
             // Giữ dữ liệu đang lưu nếu yêu cầu chỉ cập nhật một phần sản phẩm.
@@ -89,7 +89,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
                 if (code == "" || name == "") throw new ApiException("Vui lòng nhập mã sản phẩm và tên.");
                 p.CapNhatThongTin(code,name,Clean(Field("description",p.MoTa),8000),Price(Field("price",p.GiaBan)!),
                     (int)Id(Field("categoryId",p.DanhMucID)),(int)Id(Field("brandId",p.ThuongHieuID)));
-                await catalog.LuuThongTin(db,p);
+                await SanPham.LuuThongTin(db,p);
                 if (image is not null) url = "/api/product-images/" + await save();
                 if (url != original) {
                     if (photo is not null && photo.variant is null) {
@@ -102,7 +102,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
                     }
                 }
             }
-            await catalog.LuuTrangThai(db,p);
+            await SanPham.LuuTrangThai(db,p);
             await db.Audit(actor,"SUA_SAN_PHAM","SanPham",id,name);
             return Ok;
         },token),token));
@@ -137,7 +137,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
             var sku = body.Required("sku","SKU",80);
             var variant = new BienTheSanPham { SanPhamID = Id(body.Field("productId")), SKU = sku };
             variant.CapNhatThongTin((int)Id(body.Field("sizeId")),(int)Id(body.Field("colorId")),VariantPrice(body),false);
-            var id = await catalog.ThemBienThe(db,variant);
+            var id = await BienTheSanPham.Them(db,variant);
             await db.Execute(Q.CreateStock,id);
             await db.Audit(actor,"TAO_BIEN_THE","BienTheSanPham",id,sku);
             return new { id };
@@ -146,7 +146,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
     // Khóa biến thể, kiểm tra điều kiện sửa và giao dịch cũ rồi lưu giá, size, màu và trạng thái bán.
     public Task<object> UpdateVariant(long id,long actor,JsonElement body,CancellationToken token) => VariantWrite(() =>
         sql.Transaction(async db => {
-            var old = await catalog.KhoaBienThe(db,id) ?? throw new ApiException("Không tìm thấy biến thể.",404);
+            var old = await BienTheSanPham.Khoa(db,id) ?? throw new ApiException("Không tìm thấy biến thể.",404);
             var active = body.Field("active").ValueKind switch {
                 JsonValueKind.True => 1, JsonValueKind.False => 0, _ => Integer(body.Field("active"),0,1,"Trạng thái không hợp lệ.")
             };
@@ -157,10 +157,10 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
                 var color = Id(body.Field("colorId"));
                 var daGiaoDich = await db.Value<long>(Q.CountVariantOrders,id) > 0;
                 old.CapNhatThongTin((int)size,(int)color,VariantPrice(body),daGiaoDich);
-                await catalog.LuuThongTin(db,old);
+                await BienTheSanPham.LuuThongTin(db,old);
             }
             old.DatKinhDoanh(active == 1);
-            await catalog.LuuTrangThai(db,old);
+            await BienTheSanPham.LuuTrangThai(db,old);
             await db.Audit(actor,"AN_HIEN_BIEN_THE","BienTheSanPham",id,active == 0 ? "false" : "true");
             return Ok;
         },token));
@@ -168,7 +168,7 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
     // Chỉ xóa biến thể đã ẩn và đủ điều kiện về tồn, rồi ghi nhật ký.
     public Task<object> DeleteVariant(long id,long actor,CancellationToken token) =>
         sql.Transaction(async db => {
-            var variant = await catalog.KhoaBienThe(db,id) ?? throw new ApiException("Không tìm thấy biến thể.",404);
+            var variant = await BienTheSanPham.Khoa(db,id) ?? throw new ApiException("Không tìm thấy biến thể.",404);
             if (variant.DangKinhDoanh) throw new ApiException("Hãy ẩn biến thể trước khi xóa.",409);
             var stock = await db.One(Q.LockStock,id);
             if (stock is not null && ((int)stock.SoLuongTon != 0 || (int)stock.SoLuongDaPhanBo != 0))
@@ -201,11 +201,11 @@ public sealed class CatalogManagement(Sql sql,ImageStore images,CatalogRepositor
             if (key == "categories") {
                 var category = new DanhMuc { DanhMucID = (int)(id ?? 0), MoTa = description };
                 category.CapNhat(name,active);
-                saved = await catalog.LuuDanhMuc(db,category);
+                saved = await DanhMuc.Luu(db,category);
             } else {
                 var brand = new ThuongHieu { ThuongHieuID = (int)(id ?? 0), MoTa = description };
                 brand.CapNhat(name,active);
-                saved = await catalog.LuuThuongHieu(db,brand);
+                saved = await ThuongHieu.Luu(db,brand);
             }
             await db.Audit(actor,id is null ? "TAO_DANH_MUC" : "SUA_DANH_MUC",table,saved,name);
             return id is null ? new { id = saved } : Ok;

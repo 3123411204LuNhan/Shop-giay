@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class TonKho
@@ -62,4 +64,21 @@ public sealed class TonKho
         if (thayDoiPhanBo > 0) PhanBo(thayDoiPhanBo);
         return true;
     }
+
+    // Đọc số dư của biến thể đang bán để Entity kiểm tra số lượng yêu cầu.
+    public static Task<TonKho?> TonDangBan(SqlSession db,long variant) =>
+        db.One<TonKho>("""
+            SELECT k.SoLuongTon ton,k.SoLuongDaPhanBo daPhanBo FROM TonKho k
+            JOIN BienTheSanPham b ON b.BienTheID=k.BienTheID JOIN SanPham s ON s.SanPhamID=b.SanPhamID
+            WHERE b.BienTheID=? AND b.DangKinhDoanh=1 AND s.TrangThai='DANG_BAN'
+            """,variant);
+
+    // Khóa số dư biến thể rồi dựng đối tượng để tính thay đổi tồn.
+    public static Task<TonKho?> Khoa(SqlSession db,long variant) =>
+        db.One<TonKho>("SELECT SoLuongTon ton,SoLuongDaPhanBo daPhanBo FROM TonKho WHERE BienTheID=? FOR UPDATE",variant);
+
+    // Ghi lại tồn, lượng giữ và phiên bản sau khi Entity chấp nhận thay đổi.
+    public static Task Luu(SqlSession db,long variant,TonKho ton) =>
+        db.Execute("UPDATE TonKho SET SoLuongTon=?,SoLuongDaPhanBo=?,NgayCapNhat=UTC_TIMESTAMP(),PhienBan=PhienBan+1 WHERE BienTheID=?",
+            ton.SoLuongTon,ton.SoLuongDaPhanBo,variant);
 }

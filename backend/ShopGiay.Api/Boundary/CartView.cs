@@ -5,7 +5,7 @@ public sealed record CartChange(long VariantId, int? Quantity);
 
 [ApiController]
 [Route("/api/cart")]
-public sealed class CartController(SessionControl session,CartControl cart) : ControllerBase
+public sealed class CartView(SessionControl session,CartControl cart) : ControllerBase
 {
     // Kiểm tra phiên thuộc khu vực khách trước khi đọc hoặc cập nhật giỏ.
     private IActionResult? CheckCustomer() => session.User == null

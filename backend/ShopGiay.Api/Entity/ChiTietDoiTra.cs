@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class ChiTietDoiTra
@@ -35,4 +37,20 @@ public sealed class ChiTietDoiTra
         (SoLuongDaNhan,SoLuongBanLai,NguoiNhanHangID,TinhTrangHang,NgayNhanHang) =
             (SoLuongDuyet,banLai,actor,tinhTrang,thoiDiem);
     }
+
+    // Đọc khóa các dòng trả cùng giá và mô tả chụp từ đơn gốc.
+    public static Task<List<ChiTietDoiTra>> KhoaDong(SqlSession db,long id) =>
+        db.Rows<ChiTietDoiTra>(ReturnQueries.LockLines,id);
+
+    // Lưu số lượng và tiền đã duyệt của dòng đổi trả.
+    public static Task LuuDuyet(SqlSession db,ChiTietDoiTra line) =>
+        db.Execute("UPDATE ChiTietDoiTra SET SoLuongDuyet=?,TienHoanDuocDuyet=? WHERE ChiTietDoiTraID=?",
+            line.SoLuongDuyet,line.TienHoanDuocDuyet,line.ChiTietDoiTraID);
+
+    // Lưu lượng nhận, lượng bán lại, tình trạng và thông tin người nhận.
+    public static Task LuuNhanHang(SqlSession db,ChiTietDoiTra line) =>
+        db.Execute("""
+            UPDATE ChiTietDoiTra SET SoLuongDaNhan=?,SoLuongBanLai=?,NguoiNhanHangID=?,NgayNhanHang=?,TinhTrangHang=?
+            WHERE ChiTietDoiTraID=?
+            """,line.SoLuongDaNhan,line.SoLuongBanLai,line.NguoiNhanHangID,line.NgayNhanHang,line.TinhTrangHang,line.ChiTietDoiTraID);
 }

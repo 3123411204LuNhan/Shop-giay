@@ -8,7 +8,7 @@ namespace ShopGiay.Boundary;
 
 [ApiController]
 [Route("api")]
-public sealed class CatalogManagementController(CatalogManagement catalog,SessionControl session,ImageStore images) : ControllerBase
+public sealed class CatalogManagementView(CatalogManagement catalog,SessionControl session,ImageStore images) : ControllerBase
 {
     [HttpGet("product-images/{name}")]
     public IActionResult Image(string name)

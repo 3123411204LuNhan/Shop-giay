@@ -5,7 +5,7 @@ using ShopGiay.Infrastructure;
 namespace ShopGiay.Boundary;
 
 [ApiController]
-public sealed class HealthController(Sql sql) : ControllerBase
+public sealed class HealthView(Sql sql) : ControllerBase
 {
     [HttpGet("/api/health")]
     public async Task<IActionResult> Health(CancellationToken token)

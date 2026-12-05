@@ -1,3 +1,5 @@
+using ShopGiay.Infrastructure;
+
 namespace ShopGiay.Entity;
 
 public sealed class HoanTien
@@ -44,4 +46,13 @@ public sealed class HoanTien
         if (!ConChoXuLy()) throw new DomainRuleException("Khoản hoàn cần ở trạng thái chờ.");
         (TrangThai,NguoiXuLyID,BangChung,NgayXacNhan) = ("DA_XAC_NHAN",actor,proof,thoiDiem);
     }
+
+    // Khóa khoản hoàn để đối soát và chuyển trạng thái.
+    public static Task<HoanTien?> Khoa(SqlSession db,long id) =>
+        db.One<HoanTien>(ReturnQueries.LockRefund,id);
+
+    // Lưu trạng thái khoản hoàn và thông tin xác nhận nếu đã hoàn tiền.
+    public static Task Luu(SqlSession db,HoanTien refund) =>
+        db.Execute("UPDATE HoanTien SET TrangThai=?,NgayXacNhan=?,NguoiXuLyID=?,BangChung=? WHERE HoanTienID=?",
+            refund.TrangThai,refund.NgayXacNhan,refund.NguoiXuLyID,refund.BangChung,refund.HoanTienID);
 }
